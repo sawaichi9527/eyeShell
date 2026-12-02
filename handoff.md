@@ -56,6 +56,8 @@ The SFTP file pane was then brought closer to FinalShell (2026-10-28): six colum
 
 ## Completed
 
+- Aligned the changed-host-key warning icon with the message (2026-12-02, `0.2.7`): `BorderLayout.WEST` centred the icon against the whole text block, so it floated at mid-height on every locale; it now sits in a top-aligned wrapper and lines up with the first line, matching the earlier `JOptionPane` appearance.
+
 - Wording pass over the changed-host-key strings (2026-12-02, `0.2.6`): the four bundles were printed through `I18n` rather than inspected as properties files, which caught `machine-in-the-middle` (not the standard term) and `Server presented:` in English, `有人正在中間攔截連線` / `有人在中间拦截连接` instead of 中間人攻擊 / 中间人攻击, the literal `忘記主機金鑰` / `忘记主机密钥` in both Chinese bundles, and Japanese `ホスト鍵を忘れる` plus `サーバーが提示した`. All four now use the standard term and the verbs their UI conventions expect (`Remove`/`移除`/`削除`), with the confirmation and completion messages following the same verb. No behaviour changed; covered by `I18nTest` key parity and the existing suite (546/0/25).
 
 - Fixed the dead `Trust new key and connect` button shipped in `0.2.4` (2026-12-02, `0.2.5`): the dialog handed two pre-built `JButton`s to `JOptionPane`, whose UI only attaches click handling to buttons it creates from labels, so the component options were displayed but never fired — the owner reported the button visually enabled but inert. `showChangedHostKeyDialog` now builds its own modal `JDialog` around `ChangedHostKeyPanel`, wires `Accept`/`Cancel`/`Escape` itself, keeps `Cancel` as the default button, and still keeps `Trust` disabled until the acknowledgement checkbox is ticked. A headless test drives `doClick()` on the disabled button (no action), ticks the checkbox, clicks again (action fires), and untickes it (disabled again), so the wiring itself is covered rather than only the text. Full suite passes with 546 tests, 0 failures and 25 skips.
@@ -309,15 +311,17 @@ The SFTP file pane was then brought closer to FinalShell (2026-10-28): six colum
 
 - **Owner GUI pass on the changed-host-key flow**: reinstall or regenerate a host key on a test host, confirm the dialog shows both fingerprints and that `Trust new key and connect` is disabled until the checkbox is ticked and **does connect once the box is ticked**, that `Cancel` keeps the pinned entry, and that an accepted replacement writes one entry plus `known_hosts.old`. The `Forgejo` incident on 2026-12-02 (Ubuntu reinstall, same IP and account) is the natural case.
 - **Long-term observation of `0.2.3`/`0.2.5`**: run the packaged ZIP through normal work and check that typing stays responsive while a remote is busy (`apt dist-upgrade`, `needrestart`), that `Ctrl+Shift+D` / the terminal and tab context menus produce `eyeShell-diagnostics-<timestamp>.zip`, and that the automatic `input-stall` / `transport-lost` / `reconnect-dropped` dumps appear only when they should.
-- **Live SSH on the packaged build**: no session has been driven through a packaged ZIP since the MINA SSHD 2.20.0 bump; only the embedded client/server tests ran. The 0.2.4/0.2.5/0.2.6 smoke test only checked startup, the catalog, and the log line.
-- **Linux AppImage for `0.2.6`**: not built. Same procedure as `0.2.3` on the Ubuntu 26.04 host, from the `v0.2.6` tag once it exists.
+- **Live SSH on the packaged build**: no session has been driven through a packaged ZIP since the MINA SSHD 2.20.0 bump; only the embedded client/server tests ran. The 0.2.4–0.2.7 smoke test only checked startup, the catalog, and the log line.
+- **Linux AppImage for `0.2.7`**: not built. Same procedure as `0.2.3` on the Ubuntu 26.04 host, from the `v0.2.7` tag once it exists.
 - **Owner pass on the scroll-region repair**: run a real `apt dist-upgrade` / `apt autoremove` and confirm the tab recovers without `Reset Terminal`; note whether the log carries `Repaired scroll margins …` (first line feed) or `Restoring a shortened terminal scroll region …` (watchdog).
 
 `0.2.4` shipped one defect: the `Trust new key and connect` button in the changed-host-key dialog never responded. The dialog passed pre-built `JButton`s to `JOptionPane`, and that class only installs click handling on buttons it creates itself, so the button looked enabled but did nothing. Version `0.2.5` replaces it with a dedicated dialog (`ChangedHostKeyPanel` + `JDialog`), keeps the checkbox gate, adds Escape/Cancel handling, and covers the gating and the click with a headless test. `eyeShell-0.2.5.zip` (73,007,973 bytes, SHA-256 `ec124759…4644`) is published as GitHub release `466091594` on tag `v0.2.5`, and `0.2.4` is superseded for that flow.
 
-`0.2.6` is a wording-only follow-up after printing every locale: English `machine-in-the-middle` became `man-in-the-middle`, the Chinese explanation names 中間人攻擊, Japanese now uses ホスト鍵を削除 instead of 忘れる, and both Chinese locales use 移除主機金鑰 instead of 忘記. `eyeShell-0.2.6.zip` (73,007,953 bytes, SHA-256 `0999acf0…af58`) is published as GitHub release `466156593` on tag `v0.2.6`. Full suite still passes with 546 tests, 0 failures and 25 skips.
+`0.2.6` is a wording-only follow-up after printing every locale: English `machine-in-the-middle` became `man-in-the-middle`, the Chinese explanation names 中間人攻擊, Japanese now uses ホスト鍵を削除 instead of 忘れる, and both Chinese locales use 移除主機金鑰 instead of 忘記. `eyeShell-0.2.6.zip` (73,007,953 bytes, SHA-256 `0999acf0…af58`) is published as GitHub release `466156593` on tag `v0.2.6`.
 
-Development continues as `0.2.7-dev`.
+`0.2.7` aligns the dialog's warning icon with the first line of the message instead of centring it against the whole text block. Every locale was rendered from the packaged jar with FlatLaf 3.7.2 for the review: `eyeShell-0.2.6-dialog-previews/preview-{en,zh-TW,zh-CN,ja}.png`. `eyeShell-0.2.7.zip` (73,008,026 bytes, SHA-256 `a4ae8a72…d0b5`) is published as GitHub release `466184176` on tag `v0.2.7`. Full suite still passes with 546 tests, 0 failures and 25 skips.
+
+Development continues as `0.2.8-dev`.
 
 ## Deferred / Backlog
 
@@ -482,6 +486,17 @@ Active work is validation, quality debt, and documentation (2026-10-24 decision)
 - Running the suite over a headless SSH session needs a virtual display: without `DISPLAY`, 35 Swing tests throw `HeadlessException`; `xvfb-run -a ./scripts/gradlew-local.sh test check` runs them. Under Xvfb there is no window manager, so `EyeShellWindowPlacementTest > a maximized window is restored maximized` fails by design — a real desktop (or a WM) is required for that one assertion.
 
 ## Validation Evidence
+
+### 2026-12-02 four-locale dialog review and `0.2.7` packaging
+
+- Date: 2026-12-02 18:20–18:45 +08:00. Owner asked whether the English, Japanese, and Simplified Chinese changed-host-key dialogs look right, since only Traditional Chinese had been checked on screen.
+- Method: the released `eyeShell-0.2.6.zip` was extracted and its own `app/*` jars were loaded with the project-local Temurin 21.0.13.1 (`runtime/bin` in the jpackage image has no `java` launcher). A throwaway single-file Java harness called `FlatDarkLaf.setup()`, `I18n.setLocaleId()`, and the packaged `ChangedHostKeyPanel`, showed the modal `JDialog`, and captured its bounds with `java.awt.Robot`. Four PNGs: `en`, `zh-TW`, `zh-CN`, `ja`, kept at `%TEMP%\opencode\eyeshell-0.2.6-dialog-previews\`.
+- Result: all four render the title, fingerprints, explanation, verification command, checkbox, and buttons without clipping or overlap; Simplified Chinese contains no Traditional characters; Japanese wraps mid-sentence as Japanese normally does.
+- Finding: the warning icon was vertically centred against the text block in every locale (a `BorderLayout.WEST` side effect), unlike the old `JOptionPane` dialog. Fixed in `0.2.7` with a top-aligned wrapper; the packaged `0.2.7` panel was rendered again in `en` and `zh-TW` and the icon is level with the first line.
+- Commands: `.\scripts\gradlew-local.cmd cleanTest test check --no-build-cache --rerun-tasks --console=plain` at `0.2.7` → exit 0, **546 tests, 0 failures, 0 errors, 25 skipped**; `.\scripts\gradlew-local.cmd jpackagePortable` → exit 0.
+- Artifact: `build\package\eyeShell-0.2.7.zip`, **73,008,026 bytes**, SHA-256 `a4ae8a7276fe80bd9b5465c9161300cbf55098fdcfeb08ac13eeb8793e35d0b5`, plus `eyeShell-0.2.7.zip.sha256` (84 bytes).
+- Published 2026-12-02 as GitHub release `466184176` on tag `v0.2.7`: `eyeShell-0.2.7.zip` asset `821875552` (`state=uploaded`, digest `sha256:a4ae8a72…d0b5`) and `eyeShell-0.2.7.zip.sha256` asset `821876654` (digest `sha256:74cb3882…d013`). Release commit `7073e69`; `main` and tag are pushed.
+- **Not verified**: clicking through the dialog in `en`/`ja`/`zh-CN` (the click wiring is locale-independent and covered by the headless test); the Linux AppImage for `0.2.7`.
 
 ### 2026-12-02 locale wording pass and `0.2.6` packaging
 
