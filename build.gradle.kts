@@ -11,7 +11,7 @@ val sqliteNativeClassifier = if (isWindowsBuild) {
 }
 
 group = "io.github.sawaichi9527.eyeshell"
-version = "0.2.7-dev"
+version = "0.2.7"
 
 kotlin {
     jvmToolchain(21)

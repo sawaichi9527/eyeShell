@@ -1034,7 +1034,10 @@ internal class ChangedHostKeyPanel(
         }
         val message = JPanel(BorderLayout(12, 0)).apply {
             UIManager.getIcon("OptionPane.warningIcon")?.let { icon ->
-                add(JLabel(icon), BorderLayout.WEST)
+                add(
+                    JPanel(BorderLayout()).apply { add(JLabel(icon), BorderLayout.NORTH) },
+                    BorderLayout.WEST,
+                )
             }
             add(text, BorderLayout.CENTER)
         }
