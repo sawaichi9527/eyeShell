@@ -405,7 +405,8 @@ M1C 增加：
 - Linux 路徑：`$XDG_CONFIG_HOME/eyeShell/known_hosts`，未設定時使用 `~/.config/eyeShell/known_hosts`
 - Windows 路徑：`%APPDATA%\eyeShell\known_hosts`，未設定時使用 `%USERPROFILE%\AppData\Roaming\eyeShell\known_hosts`
 - Unknown Host Key 經使用者確認後才 append；若無法安全寫入則連線失敗
-- Changed Host Key 一律拒絕，顯示 expected／actual SHA-256 fingerprint，不提供自動覆寫
+- Changed Host Key 預設拒絕；使用者在對話框看到 expected／actual SHA-256 fingerprint 後，必須勾選「已透過其他管道確認」才能以非預設按鈕替換該端點的釘選金鑰。替換由 SSH engine 原子寫入並留下稽核紀錄；不得靜默替換，也不得提供全域「一律接受」
+- 已儲存主機清單提供「忘記主機金鑰」，只移除該 `host:port` 的釘選項目並保留 `known_hosts.old` 備份
 - POSIX app directory／file 權限分別限制為 `0700`／`0600`；拒絕 app directory 或 Known Hosts file symbolic link
 
 M1D 增加：
@@ -475,7 +476,7 @@ Cloud Relay Transport 不列入首版。
 - 被引用為跳板的 Host profile 不可刪除，除非先清除引用
 - 跳板認證沿用 Password（OS Credential Store）、Public Key、Keyboard-interactive 與 `ssh-agent`；Private Key File 與 Passphrase 仍為 session-only
 - 目標 SSH Transport 經跳板建立 ephemeral loopback 轉送；Known Hosts 的比對、寫入與 Changed Host Key 回報一律使用目標 `host:port`，不記錄 loopback 轉送位址
-- 跳板 Host Key 必須在送出跳板憑證前由使用者確認；跳板 key 已信任時，目標 key 僅需單一確認畫面並同時顯示跳板信任狀態；任一 Changed Host Key 一律拒絕
+- 跳板 Host Key 必須在送出跳板憑證前由使用者確認；跳板 key 已信任時，目標 key 僅需單一確認畫面並同時顯示跳板信任狀態；任一 Changed Host Key 都必須經使用者明確決定，且替換只影響發生變更的那個端點
 - 不支援 agent forwarding；ad-hoc 連線的跳板需先保存為 Saved Host
 
 ### 8.6 連線入口與二次確認

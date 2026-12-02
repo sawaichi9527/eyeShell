@@ -57,7 +57,7 @@ Automated tests cover layout construction, controller wiring, and terminal buffe
 - `Hosts...` → `Connect` connects straight to the selected profile when its credentials are usable; the dialog only appears for a profile that still needs a secret the catalog never stores (a password that was not saved, or a Public Key file).
 - Connecting to a Saved Host with a stored password shows `********` in the empty Password field when the dialog does appear; typing removes the mask, and leaving it untouched uses the stored password.
 - A new host key shows the confirmation screen; rejecting it aborts the connection.
-- A changed host key is rejected with no automatic replacement prompt.
+- An unknown key needs an explicit confirmation; rejecting it aborts the connection. A changed key shows the decision dialog with the saved and presented SHA-256 fingerprints; the default is `Cancel`, replacement stays disabled until the checkbox is ticked, and trusting it replaces that one endpoint and logs the change. `Forget host key...` on the Saved Hosts list shows the pinned fingerprint and removes only that endpoint.
 
 ## 4. Jump host
 

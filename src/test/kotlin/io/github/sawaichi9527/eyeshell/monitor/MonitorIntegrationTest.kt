@@ -1,6 +1,6 @@
 package io.github.sawaichi9527.eyeshell.monitor
 
-import io.github.sawaichi9527.eyeshell.ssh.ChangedHostKeyHandler
+import io.github.sawaichi9527.eyeshell.ssh.ChangedHostKeyDecider
 import io.github.sawaichi9527.eyeshell.ssh.HostKeyVerifier
 import io.github.sawaichi9527.eyeshell.ssh.KnownHostsStore
 import io.github.sawaichi9527.eyeshell.ssh.MinaSshConnection
@@ -69,7 +69,7 @@ class MonitorIntegrationTest {
                 authentication = authentication,
                 knownHostsStore = KnownHostsStore(temporaryDirectory.resolve("known_hosts")),
                 unknownHostVerifier = HostKeyVerifier { true },
-                changedHostKeyHandler = ChangedHostKeyHandler { },
+                changedHostKeyDecider = ChangedHostKeyDecider { false },
             )
         }
         val sampler = MonitorSampler(hostSession, interval = Duration.ofMillis(50), backoff = Duration.ofMillis(50))
@@ -109,7 +109,7 @@ class MonitorIntegrationTest {
                 authentication = authentication,
                 knownHostsStore = KnownHostsStore(temporaryDirectory.resolve("known_hosts")),
                 unknownHostVerifier = HostKeyVerifier { true },
-                changedHostKeyHandler = ChangedHostKeyHandler { },
+                changedHostKeyDecider = ChangedHostKeyDecider { false },
             )
         }
         val sampler = MonitorSampler(hostSession, interval = Duration.ofMillis(50), backoff = Duration.ofMillis(50))

@@ -269,13 +269,106 @@ class MinaSshConnectionTest {
                     authentication = authentication,
                     knownHostsStore = knownHosts,
                     unknownHostVerifier = HostKeyVerifier { true },
-                    changedHostKeyHandler = ChangedHostKeyHandler(changedKey::set),
+                    changedHostKeyDecider = ChangedHostKeyDecider { change ->
+                        changedKey.set(change)
+                        false
+                    },
                 )
             }
         }
         assertTrue(changedKey.get().expectedFingerprint.startsWith("SHA256:"))
         assertTrue(changedKey.get().actualFingerprint.startsWith("SHA256:"))
         assertFalse(changedKey.get().expectedFingerprint == changedKey.get().actualFingerprint)
+        assertEquals(pinnedFingerprint(knownHosts, endpoint), changedKey.get().expectedFingerprint)
+        assertEquals(1, knownHosts.pinnedKeys(endpoint.host, endpoint.port).size)
+    }
+
+    @Test
+    fun `accepting a changed host key replaces the pinned entry`() {
+        val endpoint = SshEndpoint("127.0.0.1", server.port, USERNAME)
+        val knownHosts = knownHostsStore()
+
+        connectWithPassword(endpoint, knownHosts) { true }.close()
+        val firstFingerprint = pinnedFingerprint(knownHosts, endpoint)
+        val fileBefore = knownHosts.file.toFile().readText()
+
+        val port = server.port
+        server.stop(true)
+        server = createServer(port, temporaryDirectory.resolve("accepted-changed-host-key.ser"))
+
+        val decisions = AtomicInteger()
+        val connection = SshAuthentication.Password(password).use { authentication ->
+            MinaSshConnection.connect(
+                endpoint = endpoint,
+                authentication = authentication,
+                knownHostsStore = knownHosts,
+                unknownHostVerifier = HostKeyVerifier { true },
+                changedHostKeyDecider = ChangedHostKeyDecider {
+                    decisions.incrementAndGet()
+                    true
+                },
+            )
+        }
+        try {
+            connection.openTerminal(columns = 100, rows = 30).close()
+        } finally {
+            connection.close()
+        }
+
+        assertEquals(1, decisions.get())
+        val secondFingerprint = pinnedFingerprint(knownHosts, endpoint)
+        assertTrue(secondFingerprint != firstFingerprint)
+        assertEquals(1, knownHosts.pinnedKeys(endpoint.host, endpoint.port).size)
+        assertTrue(knownHosts.file.toFile().readText() != fileBefore)
+    }
+
+    @Test
+    fun `slow changed host key decision does not consume the handshake timeout`() {
+        val endpoint = SshEndpoint("127.0.0.1", server.port, USERNAME)
+        val knownHosts = knownHostsStore()
+        connectWithPassword(endpoint, knownHosts) { true }.close()
+
+        val port = server.port
+        server.stop(true)
+        server = createServer(port, temporaryDirectory.resolve("slow-changed-host-key.ser"))
+
+        val connection = SshAuthentication.Password(password).use { authentication ->
+            MinaSshConnection.connect(
+                endpoint = endpoint,
+                authentication = authentication,
+                knownHostsStore = knownHosts,
+                unknownHostVerifier = HostKeyVerifier { true },
+                changedHostKeyDecider = ChangedHostKeyDecider {
+                    Thread.sleep(2_000)
+                    true
+                },
+                timeouts = MinaSshConnection.Timeouts(
+                    connect = Duration.ofMillis(750),
+                    auth = Duration.ofMillis(750),
+                ),
+            )
+        }
+        try {
+            connection.openTerminal(columns = 100, rows = 30).close()
+        } finally {
+            connection.close()
+        }
+    }
+
+    @Test
+    fun `forget removes only the endpoint that was asked for`() {
+        val endpoint = SshEndpoint("127.0.0.1", server.port, USERNAME)
+        val knownHosts = knownHostsStore()
+        connectWithPassword(endpoint, knownHosts) { true }.close()
+        assertEquals(1, knownHosts.pinnedKeys(endpoint.host, endpoint.port).size)
+
+        assertEquals(false, knownHosts.forget("127.0.0.1", 22))
+        assertEquals(1, knownHosts.pinnedKeys(endpoint.host, endpoint.port).size)
+
+        assertTrue(knownHosts.forget(endpoint.host, endpoint.port))
+        assertTrue(knownHosts.pinnedKeys(endpoint.host, endpoint.port).isEmpty())
+        assertTrue(java.nio.file.Files.exists(knownHosts.file.resolveSibling("known_hosts.old")))
+        assertEquals(false, knownHosts.forget(endpoint.host, endpoint.port))
     }
 
     @Test
@@ -562,7 +655,10 @@ class MinaSshConnectionTest {
                             authentication = authentication,
                             knownHostsStore = knownHosts,
                             unknownHostVerifier = HostKeyVerifier { true },
-                            changedHostKeyHandler = ChangedHostKeyHandler(changed::set),
+                            changedHostKeyDecider = ChangedHostKeyDecider { change ->
+                                changed.set(change)
+                                false
+                            },
                             transport = TransportProvider.JumpHost(
                                 endpoint = SshEndpoint("127.0.0.1", bastion.port, USERNAME),
                                 authentication = jumpAuthentication,
@@ -612,6 +708,9 @@ class MinaSshConnectionTest {
 
     private fun knownHostsStore(): KnownHostsStore =
         KnownHostsStore(temporaryDirectory.resolve("config").resolve("known_hosts"))
+
+    private fun pinnedFingerprint(knownHosts: KnownHostsStore, endpoint: SshEndpoint): String? =
+        knownHosts.pinnedKeys(endpoint.host, endpoint.port).singleOrNull()?.fingerprint
 
     private fun runSshAdd(arguments: List<String>): Boolean {
         val process = ProcessBuilder("ssh-add", *arguments.toTypedArray())

@@ -1,6 +1,6 @@
 package io.github.sawaichi9527.eyeshell.ui
 
-import io.github.sawaichi9527.eyeshell.ssh.ChangedHostKeyHandler
+import io.github.sawaichi9527.eyeshell.ssh.ChangedHostKeyDecider
 import io.github.sawaichi9527.eyeshell.ssh.HostKeyVerifier
 import io.github.sawaichi9527.eyeshell.ssh.KnownHostsStore
 import io.github.sawaichi9527.eyeshell.ssh.MinaSshConnection
@@ -83,7 +83,7 @@ class SftpWindowIntegrationTest {
                 authentication = authentication,
                 knownHostsStore = KnownHostsStore(temporaryDirectory.resolve("known_hosts")),
                 unknownHostVerifier = HostKeyVerifier { true },
-                changedHostKeyHandler = ChangedHostKeyHandler { },
+                changedHostKeyDecider = ChangedHostKeyDecider { false },
             )
         }
         lateinit var window: EyeShellWindow

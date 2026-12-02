@@ -3,7 +3,7 @@ package io.github.sawaichi9527.eyeshell.live
 import io.github.sawaichi9527.eyeshell.monitor.MonitorCommands
 import io.github.sawaichi9527.eyeshell.monitor.MonitorSampler
 import io.github.sawaichi9527.eyeshell.monitor.MonitorSnapshot
-import io.github.sawaichi9527.eyeshell.ssh.ChangedHostKeyHandler
+import io.github.sawaichi9527.eyeshell.ssh.ChangedHostKeyDecider
 import io.github.sawaichi9527.eyeshell.ssh.HostKeyVerifier
 import io.github.sawaichi9527.eyeshell.ssh.HostSession
 import io.github.sawaichi9527.eyeshell.ssh.KnownHostsStore
@@ -149,7 +149,7 @@ class OpenSshInteroperabilityTest {
                 authentication = authentication,
                 knownHostsStore = KnownHostsStore(temporaryDirectory.resolve("known_hosts")),
                 unknownHostVerifier = HostKeyVerifier { true },
-                changedHostKeyHandler = ChangedHostKeyHandler { },
+                changedHostKeyDecider = ChangedHostKeyDecider { false },
             )
         }
     }

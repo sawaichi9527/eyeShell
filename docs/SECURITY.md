@@ -77,6 +77,20 @@ artifact.
   by design, so a parser CVE in upstream is in scope. Watch upstream releases together with the
   planned rebases.
 
+## Host key trust
+
+* every verified server key is pinned in `known_hosts` (`%APPDATA%\eyeShell\known_hosts` on Windows,
+  `$XDG_CONFIG_HOME/eyeShell/known_hosts` on Linux). The pinned entry is compared on every connection.
+* An unknown key needs an explicit confirmation; a changed key is **never replaced silently**. The
+  decision dialog shows the saved and presented SHA-256 fingerprints, the algorithm, and the
+  `ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub` command that prints the same key on the server, and
+  the replacement button stays disabled until the person confirms they verified the fingerprint
+  through another channel. The default action is `Cancel`.
+* An accepted replacement is written atomically by Apache MINA SSHD and logged as
+  `Replaced the pinned SSH host key for <host:port> … <old> -> <new>`, so a later review can tell a
+  legitimate reinstall from a silent trust change. `Forget host key...` in the Saved Hosts list
+  removes only that endpoint and keeps a `known_hosts.old` copy.
+
 ## Handling rules
 
 * Secrets (passwords, passphrases, private keys) never enter source control, the SQLite catalog, the

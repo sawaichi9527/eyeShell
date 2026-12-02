@@ -1,6 +1,6 @@
 package io.github.sawaichi9527.eyeshell.sftp
 
-import io.github.sawaichi9527.eyeshell.ssh.ChangedHostKeyHandler
+import io.github.sawaichi9527.eyeshell.ssh.ChangedHostKeyDecider
 import io.github.sawaichi9527.eyeshell.ssh.HostKeyVerifier
 import io.github.sawaichi9527.eyeshell.ssh.KnownHostsStore
 import io.github.sawaichi9527.eyeshell.ssh.MinaSshConnection
@@ -67,7 +67,7 @@ class SftpIntegrationTest {
                 authentication = authentication,
                 knownHostsStore = KnownHostsStore(temporaryDirectory.resolve("known_hosts")),
                 unknownHostVerifier = HostKeyVerifier { true },
-                changedHostKeyHandler = ChangedHostKeyHandler { },
+                changedHostKeyDecider = ChangedHostKeyDecider { false },
             )
         }
         val controller = SftpController(hostSession.sftp())

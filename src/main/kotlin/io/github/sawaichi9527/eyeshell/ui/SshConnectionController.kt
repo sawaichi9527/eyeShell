@@ -2,7 +2,7 @@ package io.github.sawaichi9527.eyeshell.ui
 
 import io.github.sawaichi9527.eyeshell.platform.I18n
 import io.github.sawaichi9527.eyeshell.ssh.ChangedHostKey
-import io.github.sawaichi9527.eyeshell.ssh.ChangedHostKeyHandler
+import io.github.sawaichi9527.eyeshell.ssh.ChangedHostKeyDecider
 import io.github.sawaichi9527.eyeshell.platform.EyeShellPaths
 import io.github.sawaichi9527.eyeshell.ssh.HostKeyVerifier
 import io.github.sawaichi9527.eyeshell.ssh.HostSession
@@ -21,6 +21,8 @@ import io.github.sawaichi9527.eyeshell.secrets.StoredPassword
 import io.github.sawaichi9527.eyeshell.secrets.UnavailablePasswordCredentialStore
 import io.github.sawaichi9527.eyeshell.terminal.TerminalSession
 import io.github.sawaichi9527.eyeshell.terminal.TerminalTypography
+import java.awt.BorderLayout
+import java.awt.Component
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
 import java.awt.Insets
@@ -45,6 +47,7 @@ import javax.swing.JComponent
 import javax.swing.JTextArea
 import javax.swing.JTextField
 import javax.swing.SwingUtilities
+import javax.swing.UIManager
 
 internal class SshConnectionController(
     private val passwordStore: PasswordCredentialStore = UnavailablePasswordCredentialStore(),
@@ -57,6 +60,7 @@ internal class SshConnectionController(
     private val knownHostsStore = KnownHostsStore(EyeShellPaths.knownHostsFile())
     private val connectionDialog = AtomicReference<JDialog>()
     private val challengeDialog = AtomicReference<JDialog>()
+    private val logger = java.util.logging.Logger.getLogger(SshConnectionController::class.java.name)
     private var connectionTask: Future<*>? = null
 
     fun connect(owner: EyeShellWindow): Boolean = connect(owner, null)
@@ -256,14 +260,20 @@ internal class SshConnectionController(
                             if (accepted) review.acceptJumpKey(presented)
                         }
                     },
-                    changedHostKeyHandler = ChangedHostKeyHandler(changedJumpHostKey::set),
+                    changedHostKeyDecider = ChangedHostKeyDecider { change ->
+                        changedJumpHostKey.set(change)
+                        decideChangedHostKey(owner, change, jump = true)
+                    },
                 )
             } ?: TransportProvider.Direct
             try {
                 val opened = openTerminal(
                     request,
                     HostKeyVerifier { confirmHostKey(owner, review.targetPrompt(it)) },
-                    ChangedHostKeyHandler(changedHostKey::set),
+                    ChangedHostKeyDecider { change ->
+                        changedHostKey.set(change)
+                        decideChangedHostKey(owner, change, jump = false)
+                    },
                     transport,
                 )
                 val reconnectProfileId = request.passwordProfileId ?: UUID.randomUUID()
@@ -309,7 +319,7 @@ internal class SshConnectionController(
                         val changedKey = changedJumpHostKey.get() ?: changedHostKey.get()
                         JOptionPane.showMessageDialog(
                             owner,
-                            changedKey?.let(::changedHostKeyMessage)
+                            changedKey?.let(::changedHostKeyDeclinedMessage)
                                 ?: describeFailure(failure),
                             I18n.t("conn.failedTitle"),
                             JOptionPane.ERROR_MESSAGE,
@@ -350,7 +360,7 @@ internal class SshConnectionController(
     internal fun openTerminal(
         request: ConnectionRequest,
         unknownHostVerifier: HostKeyVerifier,
-        changedHostKeyHandler: ChangedHostKeyHandler,
+        changedHostKeyDecider: ChangedHostKeyDecider,
         transport: TransportProvider = TransportProvider.Direct,
     ): OpenedTerminal {
         val hostSession = terminalConnector.open(
@@ -358,7 +368,7 @@ internal class SshConnectionController(
             authentication = request.authentication,
             knownHostsStore = knownHostsStore,
             unknownHostVerifier = unknownHostVerifier,
-            changedHostKeyHandler = changedHostKeyHandler,
+            changedHostKeyDecider = changedHostKeyDecider,
             transport = transport,
         )
         val terminal = try {
@@ -795,17 +805,76 @@ internal class SshConnectionController(
         if (SwingUtilities.isEventDispatchThread()) show() else SwingUtilities.invokeLater(show)
     }
 
-    private fun changedHostKeyMessage(hostKey: ChangedHostKey): String = """
-        The SSH host key has changed. The connection was rejected.
+    private fun changedHostKeyDeclinedMessage(hostKey: ChangedHostKey): String = """
+        ${I18n.t("hostkey.changedDeclined")}
 
         Address: ${hostKey.remoteAddress}
         Algorithm: ${hostKey.algorithm}
         Expected: ${hostKey.expectedFingerprint}
         Actual: ${hostKey.actualFingerprint}
-
-        Verify the server outside eyeShell before editing:
-        ${knownHostsStore.file}
     """.trimIndent()
+
+    /**
+     * Asks whether the presented key should replace the pinned one. Runs on a connection worker
+     * thread, so the dialog is shown on the Swing EDT and the answer is returned to the verifier.
+     */
+    private fun decideChangedHostKey(owner: EyeShellWindow, change: ChangedHostKey, jump: Boolean): Boolean {
+        var accepted = false
+        SwingUtilities.invokeAndWait {
+            if (!owner.isDisplayable || closed.get()) return@invokeAndWait
+            accepted = showChangedHostKeyDialog(owner, change, jump)
+        }
+        if (accepted) {
+            logger.log(
+                java.util.logging.Level.INFO,
+                "Replaced the pinned SSH host key for {0} ({1}) {2} -> {3}",
+                arrayOf(
+                    change.remoteAddress,
+                    if (jump) "jump host" else "target host",
+                    change.expectedFingerprint,
+                    change.actualFingerprint,
+                ),
+            )
+        }
+        return accepted
+    }
+
+    internal fun showChangedHostKeyDialog(parent: Component, change: ChangedHostKey, jump: Boolean): Boolean {
+        val acknowledge = JCheckBox(I18n.t("hostkey.changedAcknowledge"))
+        val trust = JButton(I18n.t("hostkey.changedTrust")).apply { isEnabled = false }
+        acknowledge.addItemListener { trust.isEnabled = acknowledge.isSelected }
+        val cancel = JButton(I18n.t("hostkey.changedCancel"))
+        val text = JTextArea(changedHostKeyText(change, jump)).apply {
+            name = "changedHostKeyText"
+            isEditable = false
+            isOpaque = false
+            lineWrap = true
+            wrapStyleWord = true
+            rows = 13
+            columns = 48
+            font = UIManager.getFont("Label.font")
+            border = null
+        }
+        val panel = JPanel(BorderLayout(0, 10)).apply {
+            add(text, BorderLayout.CENTER)
+            add(acknowledge, BorderLayout.SOUTH)
+        }
+        val pane = JOptionPane(
+            panel,
+            JOptionPane.WARNING_MESSAGE,
+            JOptionPane.DEFAULT_OPTION,
+            null,
+            arrayOf(cancel, trust),
+            cancel,
+        )
+        val dialog = pane.createDialog(parent, I18n.t("hostkey.changedTitle"))
+        try {
+            dialog.isVisible = true
+        } finally {
+            dialog.dispose()
+        }
+        return pane.value === trust
+    }
 
     private fun respondToKeyboardInteractive(
         owner: EyeShellWindow,
@@ -904,6 +973,37 @@ internal fun describeFailure(failure: Throwable): String {
         ?: failure.javaClass.simpleName
 }
 
+/**
+ * Body of the changed-host-key decision dialog. Kept pure so the wording and the verification
+ * hint can be tested without opening a window.
+ */
+internal fun changedHostKeyText(change: ChangedHostKey, jump: Boolean): String = buildString {
+    appendLine(I18n.t(if (jump) "hostkey.changedJumpIntro" else "hostkey.changedTargetIntro"))
+    appendLine()
+    appendLine(I18n.t("hostkey.changedAddress", change.remoteAddress))
+    appendLine(I18n.t("hostkey.changedAlgorithm", change.algorithm))
+    appendLine(I18n.t("hostkey.changedExpected", change.expectedFingerprint))
+    appendLine(I18n.t("hostkey.changedActual", change.actualFingerprint))
+    appendLine()
+    appendLine(I18n.t("hostkey.changedExplain"))
+    serverKeyFileHint(change.algorithm)?.let { hint ->
+        appendLine()
+        appendLine(I18n.t("hostkey.changedVerify"))
+        appendLine(hint)
+    }
+}
+
+/** The command that prints the same key on the server, for out-of-band comparison. */
+internal fun serverKeyFileHint(algorithm: String): String? = when {
+    algorithm.startsWith("ssh-ed25519") ->
+        "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"
+    algorithm.startsWith("ssh-rsa") || algorithm.startsWith("rsa-") ->
+        "ssh-keygen -lf /etc/ssh/ssh_host_rsa_key.pub"
+    algorithm.startsWith("ecdsa-") ->
+        "ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub"
+    else -> null
+}
+
 internal data class HostConnectionPreset(
     val profileId: UUID,
     val endpoint: SshEndpoint,
@@ -937,7 +1037,7 @@ internal fun interface SshTerminalConnector {
         authentication: SshAuthentication,
         knownHostsStore: KnownHostsStore,
         unknownHostVerifier: HostKeyVerifier,
-        changedHostKeyHandler: ChangedHostKeyHandler,
+        changedHostKeyDecider: ChangedHostKeyDecider,
         transport: TransportProvider,
     ): HostSession
 }
@@ -948,14 +1048,14 @@ private object MinaTerminalConnector : SshTerminalConnector {
         authentication: SshAuthentication,
         knownHostsStore: KnownHostsStore,
         unknownHostVerifier: HostKeyVerifier,
-        changedHostKeyHandler: ChangedHostKeyHandler,
+        changedHostKeyDecider: ChangedHostKeyDecider,
         transport: TransportProvider,
     ): HostSession = MinaSshConnection.connect(
         endpoint = endpoint,
         authentication = authentication,
         knownHostsStore = knownHostsStore,
         unknownHostVerifier = unknownHostVerifier,
-        changedHostKeyHandler = changedHostKeyHandler,
+        changedHostKeyDecider = changedHostKeyDecider,
         transport = transport,
     )
 }

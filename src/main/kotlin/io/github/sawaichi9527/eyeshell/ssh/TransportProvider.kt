@@ -14,6 +14,6 @@ sealed interface TransportProvider {
         val endpoint: SshEndpoint,
         val authentication: SshAuthentication,
         val unknownHostVerifier: HostKeyVerifier,
-        val changedHostKeyHandler: ChangedHostKeyHandler = ChangedHostKeyHandler {},
+        val changedHostKeyDecider: ChangedHostKeyDecider = ChangedHostKeyDecider { false },
     ) : TransportProvider
 }

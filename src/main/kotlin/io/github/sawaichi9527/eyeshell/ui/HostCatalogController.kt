@@ -1,6 +1,8 @@
 package io.github.sawaichi9527.eyeshell.ui
 
+import io.github.sawaichi9527.eyeshell.platform.EyeShellPaths
 import io.github.sawaichi9527.eyeshell.platform.I18n
+import io.github.sawaichi9527.eyeshell.ssh.KnownHostsStore
 import io.github.sawaichi9527.eyeshell.ssh.SshEndpoint
 import io.github.sawaichi9527.eyeshell.secrets.CredentialStoreStatus
 import io.github.sawaichi9527.eyeshell.secrets.PasswordCredentialStore
@@ -50,9 +52,11 @@ import javax.swing.JDialog
 import javax.swing.JFileChooser
 import javax.swing.JLabel
 import javax.swing.JList
+import javax.swing.JMenuItem
 import javax.swing.JOptionPane
 import javax.swing.JPanel
 import javax.swing.JPasswordField
+import javax.swing.JPopupMenu
 import javax.swing.JScrollPane
 import javax.swing.JSeparator
 import javax.swing.JTable
@@ -271,6 +275,88 @@ internal class HostCatalogController(
                 }
             }
         })
+        val connectItem = JMenuItem(I18n.t("hostcat.connect"))
+        val forgetKeyItem = JMenuItem(I18n.t("hostcat.forgetKey")).apply { name = "hostCatalogForgetKey" }
+        val contextMenu = JPopupMenu().apply {
+            add(connectItem)
+            add(forgetKeyItem)
+        }
+        fun forgetHostKey(host: SavedHost) {
+            val endpoint = host.draft.endpoint
+            val address = "${endpoint.host}:${endpoint.port}"
+            val store = KnownHostsStore(EyeShellPaths.knownHostsFile())
+            fun failureText(failure: Exception) = failure.message ?: failure.javaClass.simpleName
+            val pinned = try {
+                store.pinnedKeys(endpoint.host, endpoint.port)
+            } catch (failure: Exception) {
+                JOptionPane.showMessageDialog(
+                    dialog,
+                    I18n.t("hostcat.forgetKeyFailed", address, failureText(failure)),
+                    I18n.t("hostcat.forgetKey"),
+                    JOptionPane.ERROR_MESSAGE,
+                )
+                return
+            }
+            if (pinned.isEmpty()) {
+                JOptionPane.showMessageDialog(
+                    dialog,
+                    I18n.t("hostcat.forgetKeyNone", address),
+                    I18n.t("hostcat.forgetKey"),
+                    JOptionPane.INFORMATION_MESSAGE,
+                )
+                return
+            }
+            val keys = pinned.joinToString(separator = "\n") { key ->
+                "${key.keyType}  ${key.fingerprint ?: key.hostPattern}"
+            }
+            if (JOptionPane.showConfirmDialog(
+                    dialog,
+                    I18n.t("hostcat.forgetKeyConfirm", address, keys),
+                    I18n.t("hostcat.forgetKey"),
+                    JOptionPane.YES_NO_OPTION,
+                    JOptionPane.WARNING_MESSAGE,
+                ) != JOptionPane.YES_OPTION
+            ) {
+                return
+            }
+            try {
+                val removed = store.forget(endpoint.host, endpoint.port)
+                JOptionPane.showMessageDialog(
+                    dialog,
+                    I18n.t(if (removed) "hostcat.forgetKeyDone" else "hostcat.forgetKeyNone", address),
+                    I18n.t("hostcat.forgetKey"),
+                    JOptionPane.INFORMATION_MESSAGE,
+                )
+            } catch (failure: Exception) {
+                JOptionPane.showMessageDialog(
+                    dialog,
+                    I18n.t("hostcat.forgetKeyFailed", address, failureText(failure)),
+                    I18n.t("hostcat.forgetKey"),
+                    JOptionPane.ERROR_MESSAGE,
+                )
+            }
+        }
+        table.addMouseListener(object : MouseAdapter() {
+            override fun mousePressed(event: MouseEvent) = showIfPopup(event)
+            override fun mouseReleased(event: MouseEvent) = showIfPopup(event)
+
+            private fun showIfPopup(event: MouseEvent) {
+                if (!event.isPopupTrigger) return
+                val rowIndex = table.rowAtPoint(event.point)
+                if (rowIndex < 0) return
+                table.setRowSelectionInterval(rowIndex, rowIndex)
+                val host = (state.model.row(rowIndex) as? HostRow.Host)?.host
+                connectItem.isEnabled = host != null
+                forgetKeyItem.isEnabled = host != null
+                contextMenu.show(table, event.x, event.y)
+            }
+        })
+        connectItem.addActionListener {
+            selectedHost(state)?.let { connectHost(it, closeOnStart = true) }
+        }
+        forgetKeyItem.addActionListener {
+            selectedHost(state)?.let(::forgetHostKey)
+        }
         search.document.addDocumentListener(object : DocumentListener {
             override fun insertUpdate(event: DocumentEvent) = refreshRows(state)
 

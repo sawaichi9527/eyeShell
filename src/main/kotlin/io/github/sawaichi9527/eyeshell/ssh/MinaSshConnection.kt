@@ -159,7 +159,7 @@ class MinaSshConnection private constructor(
             authentication: SshAuthentication,
             knownHostsStore: KnownHostsStore,
             unknownHostVerifier: HostKeyVerifier,
-            changedHostKeyHandler: ChangedHostKeyHandler = ChangedHostKeyHandler {},
+            changedHostKeyDecider: ChangedHostKeyDecider = ChangedHostKeyDecider { false },
             transport: TransportProvider = TransportProvider.Direct,
             timeouts: Timeouts = Timeouts(),
         ): MinaSshConnection {
@@ -175,7 +175,7 @@ class MinaSshConnection private constructor(
                     authentication = it.authentication,
                     knownHostsStore = knownHostsStore,
                     unknownHostVerifier = it.unknownHostVerifier,
-                    changedHostKeyHandler = it.changedHostKeyHandler,
+                    changedHostKeyDecider = it.changedHostKeyDecider,
                     timeouts = timeouts,
                 )
             }
@@ -197,7 +197,7 @@ class MinaSshConnection private constructor(
                     authentication = authentication,
                     knownHostsStore = knownHostsStore,
                     unknownHostVerifier = unknownHostVerifier,
-                    changedHostKeyHandler = changedHostKeyHandler,
+                    changedHostKeyDecider = changedHostKeyDecider,
                     route = route,
                     timeouts = timeouts,
                 )
@@ -227,7 +227,7 @@ class MinaSshConnection private constructor(
             authentication: SshAuthentication,
             knownHostsStore: KnownHostsStore,
             unknownHostVerifier: HostKeyVerifier,
-            changedHostKeyHandler: ChangedHostKeyHandler,
+            changedHostKeyDecider: ChangedHostKeyDecider,
             route: SshdSocketAddress? = null,
             timeouts: Timeouts = Timeouts(),
         ): OpenedConnection {
@@ -257,7 +257,7 @@ class MinaSshConnection private constructor(
                 }
                 serverKeyVerifier = knownHostsStore.createServerKeyVerifier(
                     timedHostKeyVerifier(unknownHostVerifier, hostKeyReviewClock),
-                    changedHostKeyHandler,
+                    timedChangedHostKeyDecider(changedHostKeyDecider, hostKeyReviewClock),
                     verificationAddress = SshdSocketAddress(endpoint.host, endpoint.port),
                 )
             }
@@ -370,6 +370,22 @@ class MinaSshConnection private constructor(
             reviewClock.start()
             try {
                 verifier.verify(presented)
+            } finally {
+                reviewClock.stop()
+            }
+        }
+
+        /**
+         * Measures the time a person spends at the changed-host-key decision so trusting or
+         * rejecting a new key cannot make the handshake itself time out.
+         */
+        private fun timedChangedHostKeyDecider(
+            decider: ChangedHostKeyDecider,
+            reviewClock: HostKeyReviewClock,
+        ): ChangedHostKeyDecider = ChangedHostKeyDecider { change ->
+            reviewClock.start()
+            try {
+                decider.accept(change)
             } finally {
                 reviewClock.stop()
             }

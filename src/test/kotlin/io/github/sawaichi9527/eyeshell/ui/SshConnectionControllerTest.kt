@@ -6,7 +6,7 @@ import io.github.sawaichi9527.eyeshell.secrets.PasswordCredentialStore
 import io.github.sawaichi9527.eyeshell.secrets.ProfileCredentialGuard
 import io.github.sawaichi9527.eyeshell.secrets.SessionPasswordCache
 import io.github.sawaichi9527.eyeshell.secrets.StoredPassword
-import io.github.sawaichi9527.eyeshell.ssh.ChangedHostKeyHandler
+import io.github.sawaichi9527.eyeshell.ssh.ChangedHostKeyDecider
 import io.github.sawaichi9527.eyeshell.ssh.ExecResult
 import io.github.sawaichi9527.eyeshell.ssh.HostKeyVerifier
 import io.github.sawaichi9527.eyeshell.ssh.HostSession
@@ -67,7 +67,7 @@ class SshConnectionControllerTest {
         val request = passwordRequest(profileId, remember = false)
 
         try {
-            controller.openTerminal(request, HostKeyVerifier { true }, ChangedHostKeyHandler { })
+            controller.openTerminal(request, HostKeyVerifier { true }, ChangedHostKeyDecider { false })
 
             assertEquals(TerminalTypography.INITIAL_COLUMNS, host.lastColumns)
             assertEquals(TerminalTypography.INITIAL_ROWS, host.lastRows)
@@ -90,7 +90,7 @@ class SshConnectionControllerTest {
         val request = passwordRequest(profileId, remember = true)
 
         try {
-            val opened = controller.openTerminal(request, HostKeyVerifier { true }, ChangedHostKeyHandler { })
+            val opened = controller.openTerminal(request, HostKeyVerifier { true }, ChangedHostKeyDecider { false })
 
             assertSame(terminal, opened.terminal)
             assertFalse(opened.passwordSaveFailed)
@@ -113,7 +113,7 @@ class SshConnectionControllerTest {
 
         try {
             assertThrows(IOException::class.java) {
-                controller.openTerminal(request, HostKeyVerifier { true }, ChangedHostKeyHandler { })
+                controller.openTerminal(request, HostKeyVerifier { true }, ChangedHostKeyDecider { false })
             }
             assertTrue(store.saved.isEmpty())
         } finally {
@@ -130,7 +130,7 @@ class SshConnectionControllerTest {
         val request = passwordRequest(UUID.randomUUID(), remember = true)
 
         try {
-            val opened = controller.openTerminal(request, HostKeyVerifier { true }, ChangedHostKeyHandler { })
+            val opened = controller.openTerminal(request, HostKeyVerifier { true }, ChangedHostKeyDecider { false })
 
             assertSame(terminal, opened.terminal)
             assertTrue(opened.passwordSaveFailed)
@@ -173,7 +173,7 @@ class SshConnectionControllerTest {
                 credentialRevision = loaded.credentialRevision,
             )
             try {
-                val opened = controller.openTerminal(request, HostKeyVerifier { true }, ChangedHostKeyHandler { })
+                val opened = controller.openTerminal(request, HostKeyVerifier { true }, ChangedHostKeyDecider { false })
                 try {
                     assertFalse(opened.passwordSaveFailed)
                     assertEquals(listOf(profileId), store.saved.map { it.first })
@@ -202,7 +202,7 @@ class SshConnectionControllerTest {
 
         try {
             guard.invalidate(profileId) { Unit }
-            val opened = controller.openTerminal(request, HostKeyVerifier { true }, ChangedHostKeyHandler { })
+            val opened = controller.openTerminal(request, HostKeyVerifier { true }, ChangedHostKeyDecider { false })
 
             assertTrue(opened.passwordSaveFailed)
             assertTrue(store.saved.isEmpty())
@@ -367,7 +367,7 @@ class SshConnectionControllerTest {
         val request = passwordRequest(profileId, remember = true)
 
         try {
-            controller.openTerminal(request, HostKeyVerifier { true }, ChangedHostKeyHandler { })
+            controller.openTerminal(request, HostKeyVerifier { true }, ChangedHostKeyDecider { false })
 
             assertFalse(sessionPasswords.contains(profileId))
             assertEquals(1, store.saved.size)
@@ -480,6 +480,31 @@ class SshConnectionControllerTest {
             saved.forEach { it.second.fill('\u0000') }
             retrieved?.fill('\u0000')
         }
+    }
+
+    @Test
+    fun `changed host key text names both fingerprints and the verification command`() {
+        val change = io.github.sawaichi9527.eyeshell.ssh.ChangedHostKey(
+            remoteAddress = "example.test:22",
+            algorithm = "ecdsa-sha2-nistp256",
+            expectedFingerprint = "SHA256:oldoldold",
+            actualFingerprint = "SHA256:newnewnew",
+        )
+        val text = changedHostKeyText(change, jump = false)
+        assertTrue(text.contains("example.test:22"))
+        assertTrue(text.contains("SHA256:oldoldold"))
+        assertTrue(text.contains("SHA256:newnewnew"))
+        assertTrue(text.contains("ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub"))
+        assertFalse(text == changedHostKeyText(change, jump = true))
+    }
+
+    @Test
+    fun `the verification hint follows the key algorithm`() {
+        assertEquals("ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub", serverKeyFileHint("ssh-ed25519"))
+        assertEquals("ssh-keygen -lf /etc/ssh/ssh_host_rsa_key.pub", serverKeyFileHint("ssh-rsa"))
+        assertEquals("ssh-keygen -lf /etc/ssh/ssh_host_rsa_key.pub", serverKeyFileHint("rsa-sha2-512"))
+        assertEquals("ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub", serverKeyFileHint("ecdsa-sha2-nistp256"))
+        assertNull(serverKeyFileHint("sk-ssh-ed25519@openssh.com"))
     }
 
     private class FakeTerminalSession : TerminalSession {
