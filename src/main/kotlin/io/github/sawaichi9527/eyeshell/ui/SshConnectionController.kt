@@ -23,6 +23,7 @@ import io.github.sawaichi9527.eyeshell.terminal.TerminalSession
 import io.github.sawaichi9527.eyeshell.terminal.TerminalTypography
 import java.awt.BorderLayout
 import java.awt.Component
+import java.awt.FlowLayout
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
 import java.awt.Insets
@@ -840,40 +841,34 @@ internal class SshConnectionController(
     }
 
     internal fun showChangedHostKeyDialog(parent: Component, change: ChangedHostKey, jump: Boolean): Boolean {
-        val acknowledge = JCheckBox(I18n.t("hostkey.changedAcknowledge"))
-        val trust = JButton(I18n.t("hostkey.changedTrust")).apply { isEnabled = false }
-        acknowledge.addItemListener { trust.isEnabled = acknowledge.isSelected }
-        val cancel = JButton(I18n.t("hostkey.changedCancel"))
-        val text = JTextArea(changedHostKeyText(change, jump)).apply {
-            name = "changedHostKeyText"
-            isEditable = false
-            isOpaque = false
-            lineWrap = true
-            wrapStyleWord = true
-            rows = 13
-            columns = 48
-            font = UIManager.getFont("Label.font")
-            border = null
-        }
-        val panel = JPanel(BorderLayout(0, 10)).apply {
-            add(text, BorderLayout.CENTER)
-            add(acknowledge, BorderLayout.SOUTH)
-        }
-        val pane = JOptionPane(
-            panel,
-            JOptionPane.WARNING_MESSAGE,
-            JOptionPane.DEFAULT_OPTION,
-            null,
-            arrayOf(cancel, trust),
-            cancel,
+        val dialog = JDialog(
+            SwingUtilities.getWindowAncestor(parent),
+            I18n.t("hostkey.changedTitle"),
+            java.awt.Dialog.ModalityType.APPLICATION_MODAL,
         )
-        val dialog = pane.createDialog(parent, I18n.t("hostkey.changedTitle"))
+        val panel = ChangedHostKeyPanel(change, jump)
+        var accepted = false
+        panel.onTrust {
+            accepted = true
+            dialog.dispose()
+        }
+        panel.cancel.addActionListener { dialog.dispose() }
+        dialog.contentPane = panel
+        dialog.defaultCloseOperation = javax.swing.WindowConstants.DISPOSE_ON_CLOSE
+        dialog.rootPane.defaultButton = panel.cancel
+        dialog.rootPane.registerKeyboardAction(
+            { dialog.dispose() },
+            javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
+            JComponent.WHEN_IN_FOCUSED_WINDOW,
+        )
+        dialog.pack()
+        dialog.setLocationRelativeTo(parent)
         try {
             dialog.isVisible = true
         } finally {
             dialog.dispose()
         }
-        return pane.value === trust
+        return accepted
     }
 
     private fun respondToKeyboardInteractive(
@@ -1002,6 +997,64 @@ internal fun serverKeyFileHint(algorithm: String): String? = when {
     algorithm.startsWith("ecdsa-") ->
         "ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub"
     else -> null
+}
+
+/**
+ * Content of the changed-host-key dialog.
+ *
+ * The buttons are plain `JButton`s wired by this class and by the dialog. A `JOptionPane` only
+ * installs its own listeners on buttons it creates; passing a `Component` in `options` puts it on
+ * screen but leaves clicks unhandled, which is why 0.2.4 showed a trust button that did nothing.
+ */
+internal class ChangedHostKeyPanel(
+    change: ChangedHostKey,
+    jump: Boolean,
+) : JPanel(BorderLayout(12, 10)) {
+    val acknowledge = JCheckBox(I18n.t("hostkey.changedAcknowledge")).apply {
+        name = "changedHostKeyAcknowledge"
+    }
+    val trust = JButton(I18n.t("hostkey.changedTrust")).apply {
+        name = "changedHostKeyTrust"
+        isEnabled = false
+    }
+    val cancel = JButton(I18n.t("hostkey.changedCancel")).apply { name = "changedHostKeyCancel" }
+
+    init {
+        border = BorderFactory.createEmptyBorder(12, 12, 12, 12)
+        val text = JTextArea(changedHostKeyText(change, jump)).apply {
+            name = "changedHostKeyText"
+            isEditable = false
+            isOpaque = false
+            lineWrap = true
+            wrapStyleWord = true
+            rows = 13
+            columns = 48
+            font = UIManager.getFont("Label.font")
+            border = null
+        }
+        val message = JPanel(BorderLayout(12, 0)).apply {
+            UIManager.getIcon("OptionPane.warningIcon")?.let { icon ->
+                add(JLabel(icon), BorderLayout.WEST)
+            }
+            add(text, BorderLayout.CENTER)
+        }
+        val buttons = JPanel(FlowLayout(FlowLayout.TRAILING, 8, 0)).apply {
+            add(cancel)
+            add(trust)
+        }
+        val south = JPanel(BorderLayout(0, 10)).apply {
+            add(acknowledge, BorderLayout.NORTH)
+            add(buttons, BorderLayout.SOUTH)
+        }
+        add(message, BorderLayout.CENTER)
+        add(south, BorderLayout.SOUTH)
+        acknowledge.addItemListener { trust.isEnabled = acknowledge.isSelected }
+    }
+
+    /** Registers the action for a click on the (guarded) trust button. */
+    fun onTrust(action: () -> Unit) {
+        trust.addActionListener { action() }
+    }
 }
 
 internal data class HostConnectionPreset(

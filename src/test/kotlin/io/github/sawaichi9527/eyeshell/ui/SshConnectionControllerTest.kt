@@ -507,6 +507,31 @@ class SshConnectionControllerTest {
         assertNull(serverKeyFileHint("sk-ssh-ed25519@openssh.com"))
     }
 
+    @Test
+    fun `the trust button responds only after the fingerprint is acknowledged`() {
+        val change = io.github.sawaichi9527.eyeshell.ssh.ChangedHostKey(
+            remoteAddress = "example.test:22",
+            algorithm = "ecdsa-sha2-nistp256",
+            expectedFingerprint = "SHA256:oldoldold",
+            actualFingerprint = "SHA256:newnewnew",
+        )
+        val panel = ChangedHostKeyPanel(change, jump = false)
+        var trusted = false
+        panel.onTrust { trusted = true }
+
+        assertFalse(panel.trust.isEnabled)
+        panel.trust.doClick()
+        assertFalse(trusted)
+
+        panel.acknowledge.doClick()
+        assertTrue(panel.trust.isEnabled)
+        panel.trust.doClick()
+        assertTrue(trusted)
+
+        panel.acknowledge.doClick()
+        assertFalse(panel.trust.isEnabled)
+    }
+
     private class FakeTerminalSession : TerminalSession {
         override val name = "test"
         override var isOpen = true
