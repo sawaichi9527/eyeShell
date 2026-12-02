@@ -487,9 +487,24 @@ Active work is validation, quality debt, and documentation (2026-10-24 decision)
 
 ## Validation Evidence
 
+### 2026-12-02 session close (changed-host-key trust flow, four patch releases, four-locale review)
+
+- Date: 2026-12-02 20:27 +08:00. Working tree clean at `52c6ec9` (`main` = `origin/main`); `build.gradle.kts` reports `version = "0.2.8-dev"`. No new file is untracked.
+- Final verification command (current tree): `.\scripts\gradlew-local.cmd cleanTest test check --no-build-cache --rerun-tasks --console=plain` → **exit 0**, `BUILD SUCCESSFUL in 1m 11s`, 73 s wall. Result: **546 tests, 0 failures, 0 errors, 25 skipped (521 executed)** across 84 JUnit suites (`build/test-results/test/`). Console log kept at `%TEMP%\opencode\session-close-test.log`.
+- Environment: Windows x64 (Java reports Windows 10 10.0), project-local Temurin **21.0.13.1+2**, Gradle 9.5.0 with caches under `.local/gradle-home`, Kotlin 2.4.10, JediTerm 3.76 + patch `3d93082`, Apache MINA SSHD 2.20.0.
+- Released this session, all published from this host and read back through the GitHub API (`state=uploaded`, matching digest):
+  - `0.2.4` — release `466066319`, ZIP asset `821513914`, `sha256:2b649a64…7017` (changed-host-key decision flow, `Forget host key...`, M1C spec amendment).
+  - `0.2.5` — release `466091594`, ZIP asset `821594166`, `sha256:ec124759…4644` (dead `Trust` button fixed with a dedicated `JDialog`).
+  - `0.2.6` — release `466156593`, ZIP asset `821791286`, `sha256:0999acf0…af58` (locale wording pass).
+  - `0.2.7` — release `466184176`, ZIP asset `821875552`, `sha256:a4ae8a72…d0b5` (warning icon aligned with the first line).
+- UI evidence: the packaged panels were rendered with the bundled FlatLaf 3.7.2 and Temurin 21.0.13.1 in `en`, `zh-TW`, `zh-CN`, and `ja`; PNGs kept at `%TEMP%\opencode\eyeshell-0.2.6-dialog-previews\` (`preview-en.png`, `preview-ja.png`, `preview-zh-CN.png`, `preview-zh-TW.png`). The owner drove the `zh-TW` dialog against `forgejo-hpz600` and reported the connection succeeded after ticking the acknowledgement.
+- Repository: `d0ecc75` (0.2.4), `6d70f0d` (0.2.5), `dd5b300` (0.2.6), `7073e69` (0.2.7), each followed by a release-record commit and a `chore: start …-dev` commit; development tags rolled to `v0.2.8-dev`, and `v0.2.4-dev`…`v0.2.7-dev` were deleted locally and remotely after use.
+- Security: the GitHub token was supplied in the session and used inline for the four uploads; it was not written to any project file. `git grep` for `github_pat_`/`ghp_` finds only a historical mention of the pattern string in this file, no credential. The owner was advised to rotate the token.
+- **Not verified**: Linux AppImage for `0.2.7`; a live SSH session through the packaged ZIP; clicking the dialog in `en`/`ja`/`zh-CN` on screen (the wiring is locale-independent and covered by the headless test); the zh-TW manual GUI checklist. `tokenscope` is not installed on this host, so the Token Usage Tracking convention could not be applied.
+
 ### 2026-12-02 four-locale dialog review and `0.2.7` packaging
 
-- Date: 2026-12-02 18:20–18:45 +08:00. Owner asked whether the English, Japanese, and Simplified Chinese changed-host-key dialogs look right, since only Traditional Chinese had been checked on screen.
+- Date: 2026-12-02 19:00–19:15 +08:00. Owner asked whether the English, Japanese, and Simplified Chinese changed-host-key dialogs look right, since only Traditional Chinese had been checked on screen.
 - Method: the released `eyeShell-0.2.6.zip` was extracted and its own `app/*` jars were loaded with the project-local Temurin 21.0.13.1 (`runtime/bin` in the jpackage image has no `java` launcher). A throwaway single-file Java harness called `FlatDarkLaf.setup()`, `I18n.setLocaleId()`, and the packaged `ChangedHostKeyPanel`, showed the modal `JDialog`, and captured its bounds with `java.awt.Robot`. Four PNGs: `en`, `zh-TW`, `zh-CN`, `ja`, kept at `%TEMP%\opencode\eyeshell-0.2.6-dialog-previews\`.
 - Result: all four render the title, fingerprints, explanation, verification command, checkbox, and buttons without clipping or overlap; Simplified Chinese contains no Traditional characters; Japanese wraps mid-sentence as Japanese normally does.
 - Finding: the warning icon was vertically centred against the text block in every locale (a `BorderLayout.WEST` side effect), unlike the old `JOptionPane` dialog. Fixed in `0.2.7` with a top-aligned wrapper; the packaged `0.2.7` panel was rendered again in `en` and `zh-TW` and the icon is level with the first line.
@@ -500,7 +515,7 @@ Active work is validation, quality debt, and documentation (2026-10-24 decision)
 
 ### 2026-12-02 locale wording pass and `0.2.6` packaging
 
-- Date: 2026-12-02 18:00–18:15 +08:00. Trigger: owner asked whether the English, Japanese, and Simplified Chinese dialog text was also correct, after verifying the Traditional Chinese UI by hand.
+- Date: 2026-12-02 18:35–18:50 +08:00. Trigger: owner asked whether the English, Japanese, and Simplified Chinese dialog text was also correct, after verifying the Traditional Chinese UI by hand.
 - Method: a temporary JUnit class set `I18n` to `en`, `zh-TW`, `zh-CN`, and `ja` and printed `changedHostKeyText(change, jump = false/true)` plus every new label, so the rendered text was reviewed instead of key presence. The temporary class was deleted before the release commit.
 - Fixes: `machine-in-the-middle` → `man-in-the-middle`; `Server presented:` → `Server now presents:`; `No saved SSH host key is stored for` → `No SSH host key is saved for`; `有人正在中間攔截連線`/`有人在中间拦截连接` → `中間人攻擊`/`中间人攻击`; `忘記主機金鑰`/`忘记主机密钥` → `移除主機金鑰`/`移除主机密钥`; Japanese `ホスト鍵を忘れる` → `ホスト鍵を削除` (button and confirmation), and `サーバーが提示した` → `サーバーから提示された`.
 - Commands: `.\scripts\gradlew-local.cmd test check --console=plain` → exit 0 (546/0/25); `.\scripts\gradlew-local.cmd cleanTest test check --no-build-cache --rerun-tasks --console=plain` at `0.2.6` → exit 0, **546 tests, 0 failures, 0 errors, 25 skipped**; `.\scripts\gradlew-local.cmd jpackagePortable` → exit 0.
@@ -510,7 +525,7 @@ Active work is validation, quality debt, and documentation (2026-10-24 decision)
 
 ### 2026-12-02 dead trust button fix and `0.2.5` packaging
 
-- Date: 2026-12-02 17:40–17:55 +08:00. Owner report on the published `0.2.4`: `信任新金鑰並連線` (Trust new key and connect) appeared enabled after ticking the acknowledgement checkbox but clicking it did nothing. Root cause confirmed in the JDK: `BasicOptionPaneUI.addButtonComponents` adds a supplied `Component` option to the button row without calling `createButton`, so the pane's own action listener is never attached; only `JOptionPane`-created buttons fire.
+- Date: 2026-12-02 17:30–17:45 +08:00. Owner report on the published `0.2.4`: `信任新金鑰並連線` (Trust new key and connect) appeared enabled after ticking the acknowledgement checkbox but clicking it did nothing. Root cause confirmed in the JDK: `BasicOptionPaneUI.addButtonComponents` adds a supplied `Component` option to the button row without calling `createButton`, so the pane's own action listener is never attached; only `JOptionPane`-created buttons fire.
 - Change: `showChangedHostKeyDialog` now builds a modal `JDialog` (application modality, `Cancel` as default button, Escape closes) around a new `ChangedHostKeyPanel` that owns the `JCheckBox`, `Trust`, and `Cancel` buttons; `ChangedHostKeyPanel.onTrust` registers the accept action. The acknowledgement gate is unchanged.
 - Commands: `.\scripts\gradlew-local.cmd test --tests "*SshConnectionControllerTest" --console=plain` → exit 0; `.\scripts\gradlew-local.cmd cleanTest test check --no-build-cache --rerun-tasks --console=plain` at version `0.2.5` → exit 0, **546 tests, 0 failures, 0 errors, 25 skipped**; `.\scripts\gradlew-local.cmd jpackagePortable` → exit 0.
 - Artifact: `build\package\eyeShell-0.2.5.zip`, **73,007,973 bytes**, SHA-256 `ec124759fe8cdb5c7f65123ae740330c05f568c5934c7ea54aad760322674644`, plus `eyeShell-0.2.5.zip.sha256` (84 bytes). Archive read-back: 448 entries, `app/eyeShell-0.2.5.jar` reports `version=0.2.5`, `runtime/release` reports `JAVA_VERSION="21.0.13.1"`; the extracted launcher logged `eyeShell=0.2.5 java=21.0.13.1 os=Windows 10 10.0` in an isolated profile and was stopped afterwards.
