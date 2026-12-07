@@ -245,6 +245,7 @@ tasks.register<Exec>("jpackagePortable") {
     } else {
         commandLine("tar", "-C", appImageDir.absolutePath, "-czf", archivePath, ".")
     }
+    finalizedBy(prunePackageArtifacts)
 }
 
 /**
@@ -294,6 +295,50 @@ tasks.register<Exec>("appImage") {
             throw GradleException(
                 "appimagetool is not installed. Run scripts/bootstrap-appimagetool.sh first.",
             )
+        }
+    }
+    finalizedBy(prunePackageArtifacts)
+}
+
+/**
+ * Keeps at most two packaged versions in `build/package` — the current one and the previous release.
+ *
+ * Every `jpackagePortable`/`appImage` run used to leave its archive behind, so the ignored folder
+ * held `0.2.1` through `0.2.7` (about 418 MiB) before 2026-12-07. The task runs as the finalizer of
+ * both packaging tasks and only ever touches `eyeShell-<version>.{zip,tar.gz,AppImage}` plus their
+ * `.sha256` siblings; the staged `eyeShell/` and `appimage/` directories are left to their own clean
+ * tasks.
+ */
+val prunePackageArtifacts by tasks.registering {
+    group = "build"
+    description = "Deletes packaged artifacts older than the current and previous version."
+    val packageDir = layout.buildDirectory.dir("package")
+    val keepVersions = 2
+    val currentVersion = artifactVersion
+    doLast {
+        // `0.2.9-dev` gets the same key as `0.2.9`; a local helper keeps the task action free of
+        // script references, which the configuration cache refuses to serialize.
+        fun versionKey(version: String): Int {
+            val match = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(version) ?: return 0
+            return match.groupValues[1].toInt() * 1_000_000 +
+                match.groupValues[2].toInt() * 1_000 +
+                match.groupValues[3].toInt()
+        }
+        val directory = packageDir.get().asFile
+        val artifact = Regex("""^eyeShell-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)(?:-x86_64)?\.(?:zip|tar\.gz|AppImage)(?:\.sha256)?$""")
+        val files = directory.listFiles() ?: return@doLast
+        // A finalizer also runs after a failed packaging task; without the current archive there is
+        // nothing new to keep room for, and the previous release must not be deleted for a bad run.
+        if (files.none { it.name.startsWith("eyeShell-$currentVersion") }) return@doLast
+        val versions = files.mapNotNull { artifact.matchEntire(it.name)?.groupValues?.get(1) }.distinct()
+        if (versions.size <= keepVersions) return@doLast
+        val keep = versions.sortedBy { versionKey(it) }.takeLast(keepVersions).toSet()
+        files.filter { file ->
+            val version = artifact.matchEntire(file.name)?.groupValues?.get(1) ?: return@filter false
+            version !in keep
+        }.forEach { stale ->
+            logger.lifecycle("Removing superseded package artifact ${stale.name}")
+            stale.delete()
         }
     }
 }
