@@ -70,7 +70,8 @@ class EmulatorWatchdogTest {
     }
 }
 
-class RepaintWatchdogTest {    @Test
+class RepaintWatchdogTest {
+    @Test
     fun `output consumed without a paint is reported`() {
         val consumed = java.util.concurrent.atomic.AtomicLong(100)
         val reports = AtomicInteger()
@@ -122,6 +123,33 @@ class RepaintWatchdogTest {    @Test
         try {
             Thread.sleep(150)
             assertEquals(0, reports.get(), "no output means no repaint is expected")
+        } finally {
+            watchdog.stop()
+        }
+    }
+
+    @Test
+    fun `a hidden terminal is not reported`() {
+        val consumed = java.util.concurrent.atomic.AtomicLong(100)
+        val onScreen = java.util.concurrent.atomic.AtomicBoolean(false)
+        val reports = AtomicInteger()
+        val watchdog = RepaintWatchdog(
+            sample = {
+                val characters = consumed.addAndGet(10)
+                if (onScreen.get()) RepaintSample(consumedCharacters = characters, paints = 7) else null
+            },
+            intervalMillis = 10,
+            onStuck = { reports.incrementAndGet() },
+        )
+        watchdog.start()
+        try {
+            Thread.sleep(150)
+            assertEquals(0, reports.get(), "a window that cannot paint is not a stalled renderer")
+
+            onScreen.set(true)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            while (reports.get() == 0 && System.nanoTime() < deadline) Thread.sleep(10)
+            assertTrue(reports.get() > 0, "an on-screen screen that never paints is still reported")
         } finally {
             watchdog.stop()
         }

@@ -17,6 +17,7 @@ import com.jediterm.terminal.ui.settings.DefaultSettingsProvider
 import com.jediterm.terminal.util.CharUtils
 import io.github.sawaichi9527.eyeshell.platform.Diagnostics
 import io.github.sawaichi9527.eyeshell.platform.I18n
+import io.github.sawaichi9527.eyeshell.platform.SessionDumps
 import io.github.sawaichi9527.eyeshell.platform.SessionEvents
 import io.github.sawaichi9527.eyeshell.terminal.TerminalBackgroundImage
 import io.github.sawaichi9527.eyeshell.terminal.TerminalColorScheme
@@ -173,8 +174,12 @@ class JediTermTerminalView(
         ).also { it.start() }
         repaintWatchdog = RepaintWatchdog(
             sample = {
-                activeConnector?.let { connector ->
-                    RepaintSample(connector.consumedCharacters, terminalPanel.paintCount)
+                if (!isOnScreen()) {
+                    null
+                } else {
+                    activeConnector?.let { connector ->
+                        RepaintSample(connector.consumedCharacters, terminalPanel.paintCount)
+                    }
                 }
             },
             intervalMillis = emulatorStallSampleMillis,
@@ -270,25 +275,69 @@ class JediTermTerminalView(
     /**
      * Output keeps arriving but nothing is painted. That is a rendering failure, not a transport
      * problem: the tab still says Connected, the session is healthy, and only the screen is stale.
+     *
+     * A window that is hidden, minimized, or completely covered paints nothing on purpose, so the
+     * watchdog only samples while the widget is on screen. The 2026-12-07 report had five minutes of
+     * "consumed but not repainted" lines while the window was not visible; that is not a defect, and
+     * it must not bury the real ones.
      */
     private fun handleRepaintStuck(sample: RepaintSample) {
         val connector = activeConnector ?: return
+        val visibility = visibilityForDiagnostics()
         logger.severe(
             "Terminal output is being consumed but the panel has not repainted " +
-                "(consumed=${sample.consumedCharacters}, paints=${sample.paints}) on ${connector.sessionName}",
+                "(consumed=${sample.consumedCharacters}, paints=${sample.paints}, $visibility) on " +
+                connector.sessionName,
         )
         diagnosticsDirectory?.let { directory ->
-            Diagnostics.write(
-                directory = directory,
-                reason = "terminal-repaint-${connector.sessionName}",
+            SessionDumps.auto(
+                kind = "terminal-repaint",
+                sessionName = connector.sessionName,
                 sessions = listOf(
                     "session=${connector.sessionName} state=not-repainting" +
                         " consumed=${sample.consumedCharacters} paints=${sample.paints}" +
-                        " lastPaint=${terminalPanel.millisSinceLastPaint}ms" +
+                        " lastPaint=${terminalPanel.millisSinceLastPaint}ms $visibility" +
                         connector.flowForDiagnostics(),
                 ),
+                directory = directory,
             )
         }
+    }
+
+    /** Whether a paint can be expected at all; false for hidden, closed, or minimized windows. */
+    private fun isOnScreen(): Boolean = runCatching {
+        if (!widget.isShowing) return@runCatching false
+        val window = SwingUtilities.getWindowAncestor(widget)
+        if (window != null && !window.isVisible) return@runCatching false
+        !(window is java.awt.Frame && (window.extendedState and java.awt.Frame.ICONIFIED) != 0)
+    }.getOrDefault(true)
+
+    /**
+     * Facts that separate "the renderer is stuck" from "the window never got a paint request".
+     *
+     * AWT cannot report whether a window is covered by another one, and a covered window receives no
+     * `WM_PAINT`, so Swing paints nothing. A Swing thread that answers a posted no-op is idle, which
+     * makes a covered (or minimized) window the likely explanation; a thread that does not answer is
+     * the real defect. The 2026-12-07 report held five minutes of these lines while the window was
+     * not visible, which is why they are recorded instead of assumed.
+     */
+    private fun visibilityForDiagnostics(): String {
+        val window = SwingUtilities.getWindowAncestor(widget)
+        val minimized = window is java.awt.Frame && (window.extendedState and java.awt.Frame.ICONIFIED) != 0
+        return "showing=${widget.isShowing}" +
+            " windowVisible=${window?.isVisible ?: false}" +
+            " minimized=$minimized" +
+            " edtResponding=${swingThreadResponds()}"
+    }
+
+    /** True when a posted no-op runs within [timeoutMillis]; the watchdog calls this off the EDT. */
+    private fun swingThreadResponds(timeoutMillis: Long = 1_000): Boolean {
+        if (SwingUtilities.isEventDispatchThread()) return true
+        val answered = java.util.concurrent.CountDownLatch(1)
+        SwingUtilities.invokeLater { answered.countDown() }
+        return runCatching {
+            answered.await(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }.getOrDefault(false)
     }
 
     private fun handleEmulatorStall(frames: List<String>) {
@@ -349,6 +398,21 @@ class JediTermTerminalView(
     /** Test hook: performs the line feed a shell issues when it prints its next line. */
     internal fun lineFeedForTest() {
         widget.terminal.index()
+    }
+
+    /**
+     * Test hook: feeds terminal output through the same emulator and loop the production
+     * `TerminalStarter` uses, so a test exercises the real byte path (`\n` reaches `newLine()`, not
+     * `index()`). Calling the terminal model directly is what hid the stale-margin defect on the LF
+     * path: the earlier test called `index()` and passed while real shells stayed frozen.
+     */
+    internal fun feedForTest(text: String) {
+        val terminal = widget.terminal
+        val emulator = com.jediterm.terminal.emulator.JediEmulator(
+            com.jediterm.terminal.ArrayTerminalDataStream(text.toCharArray()),
+            terminal,
+        )
+        while (emulator.hasNext()) emulator.next()
     }
 
     /** Test hook: enables the origin mode a full-screen program can leave behind. */

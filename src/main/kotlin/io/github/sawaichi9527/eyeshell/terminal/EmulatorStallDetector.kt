@@ -339,7 +339,13 @@ internal class RepaintWatchdog(
                 } catch (_: InterruptedException) {
                     return@start
                 }
-                val current = sample() ?: continue
+                val current = sample() ?: run {
+                    // Not on screen (hidden, minimized, occluded): no paint is expected, and the
+                    // numbers before the window disappeared must not be compared with the ones after
+                    // it returns. A hidden window used to look exactly like a stalled renderer.
+                    last = null
+                    continue
+                }
                 val previous = last
                 last = current
                 if (previous == null) continue
