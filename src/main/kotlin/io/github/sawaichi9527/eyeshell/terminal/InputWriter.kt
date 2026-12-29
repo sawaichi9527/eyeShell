@@ -38,6 +38,7 @@ internal class InputWriter(
     private val hasWork = lock.newCondition()
     private val queue = ArrayDeque<ByteArray>()
     private var pendingBytes = 0
+    private var sinkInFlight = false
     private var closed = false
     private var writer: Thread? = null
     private val droppedBytes = AtomicLong()
@@ -102,11 +103,14 @@ internal class InputWriter(
         )
     }
 
-    /** Waits until everything queued has been handed to [sink]; visible for tests. */
+    /**
+     * Waits until everything queued has been delivered to [sink], including the write currently
+     * in flight; visible for tests.
+     */
     internal fun awaitDrained(timeout: Duration): Boolean {
         val deadline = System.nanoTime() + timeout.toNanos()
         lock.withLock {
-            while (pendingBytes > 0) {
+            while (pendingBytes > 0 || sinkInFlight) {
                 val remaining = deadline - System.nanoTime()
                 if (remaining <= 0) return false
                 hasWork.awaitNanos(remaining)
@@ -137,13 +141,19 @@ internal class InputWriter(
                 if (queue.isEmpty()) return
                 val next = queue.removeFirst()
                 pendingBytes -= next.size
-                // Wake awaitDrained and anyone waiting for queue space.
-                hasWork.signalAll()
+                sinkInFlight = true
                 next
             }
             val startedAt = System.nanoTime()
             try {
                 sink(chunk)
+                val elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000
+                if (elapsedMillis >= blockedAfterMillis) {
+                    lastBlockedMillis.set(elapsedMillis)
+                    onBlocked(elapsedMillis)
+                } else if (lastBlockedMillis.get() != 0L) {
+                    lastBlockedMillis.set(0L)
+                }
             } catch (failure: Throwable) {
                 // The channel is closed or broken: stop delivering instead of spinning on a dead
                 // transport. The session's own close path reports the end of the session.
@@ -152,16 +162,13 @@ internal class InputWriter(
                     closed = true
                     queue.clear()
                     pendingBytes = 0
-                    hasWork.signalAll()
                 }
                 return
-            }
-            val elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000
-            if (elapsedMillis >= blockedAfterMillis) {
-                lastBlockedMillis.set(elapsedMillis)
-                onBlocked(elapsedMillis)
-            } else if (lastBlockedMillis.get() != 0L) {
-                lastBlockedMillis.set(0L)
+            } finally {
+                lock.withLock {
+                    sinkInFlight = false
+                    hasWork.signalAll()
+                }
             }
         }
     }

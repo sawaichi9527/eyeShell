@@ -26,6 +26,32 @@ Build-time only (never in the artifact): Gradle 9.5.0, the Kotlin 2.4.10 compile
 SunEC, SunRsaSign) and MINA's JCE usage; SQLite is reached through JNI, not OpenSSL. A grep of the
 repository finds no OpenSSL reference, and the jlink runtime contains no `libssl`/`libcrypto`.
 
+## 2026-12-29 OpenSSH 10.7 / ECDSA P-384 review
+
+* **What changed**: OpenSSH 10.7 (2026-12-28) changes the default type produced by
+  `ssh-keygen` for **new user keys** from Ed25519 to ECDSA over NIST P-384. Ed25519 is not
+  removed or deprecated, existing keys and `sshd` host keys stay as they are, and the default
+  algorithm preferences now put post-quantum hybrid signatures (`ssh-mldsa44-ed25519`,
+  `ssh-mldsa87-p384`) and `ecdh-sha2-nistp384`/`nistp521` first.
+* **eyeShell impact**: none required. The client uses Apache MINA SSHD 2.20.0 defaults with no
+  algorithm allowlist: it negotiates `ecdsa-sha2-nistp256/384/521`, `ssh-ed25519`, and
+  `rsa-sha2-256/512` host keys, and loads RSA, ECDSA, and Ed25519 user keys (Ed25519 through the
+  `net.i2p.crypto:eddsa` provider). The new ML-DSA composite signature algorithms are outside
+  MINA 2.20.0; an OpenSSH 10.7 peer still offers the classical algorithms, so the session falls
+  back to a shared one.
+* **Distribution timing**: Ubuntu 24.04 LTS stays on OpenSSH 9.6p1 and Ubuntu 26.04 LTS on
+  10.2p1; stable updates backport security fixes rather than rebasing the upstream feature
+  default, so the 10.7 `ssh-keygen` default does not arrive through normal updates on either.
+* **Verification (2026-12-29, `0.2.9`)**: a deterministic embedded-server test
+  (`MinaSshConnectionTest`) loads an ECDSA P-384 private key, negotiates an
+  `ecdsa-sha2-nistp384` host key, pins it in `known_hosts`, and opens a shell. The opt-in
+  `OpenSshInteroperabilityTest` passed against OpenSSH 10.2p1 on Ubuntu 26.04.1, against
+  portable OpenSSH 10.7p2 built in `/tmp`, and against OpenSSH 9.6p1 on Ubuntu 24.04.5
+  (where `ssh-keygen` with no `-t` still produces `ssh-ed25519` and P-384 keys are explicit):
+  on 10.7 `ssh-keygen` with no `-t` produced `ecdsa-sha2-nistp384`, `sshd` offered only an
+  ECDSA P-384 host key, and exec, Monitor, terminal, and SFTP all succeeded. No dependency
+  or pin changed.
+
 ## 2026-11-21 review
 
 ### CVE-2026-114938 ("Java4Shell") — fixed by the JDK bump

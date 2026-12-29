@@ -32,6 +32,39 @@ class InputWriterTest {
     }
 
     @Test
+    fun `awaitDrained waits for the write in flight`() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        val writer = InputWriter(
+            "test",
+            sink = {
+                entered.countDown()
+                release.await(5, TimeUnit.SECONDS)
+                finished.countDown()
+            },
+        )
+        try {
+            writer.submit("x".toByteArray())
+            assertTrue(entered.await(5, TimeUnit.SECONDS), "the writer thread must start")
+            val returned = CountDownLatch(1)
+            val waiter = Thread.ofPlatform().daemon(true).name("input-await-drained-test").start {
+                if (writer.awaitDrained(Duration.ofSeconds(5))) returned.countDown()
+            }
+            Thread.sleep(150)
+            assertEquals(1L, returned.count, "awaitDrained must not return while the sink is running")
+
+            release.countDown()
+            assertTrue(returned.await(5, TimeUnit.SECONDS), "awaitDrained must return once the sink finishes")
+            assertTrue(finished.await(5, TimeUnit.SECONDS), "the sink call must have finished")
+            waiter.join(5_000)
+        } finally {
+            release.countDown()
+            writer.close()
+        }
+    }
+
+    @Test
     fun `a stalled transport never blocks the caller`() {
         val release = CountDownLatch(1)
         val entered = CountDownLatch(1)

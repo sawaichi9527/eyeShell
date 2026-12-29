@@ -504,6 +504,7 @@ class SshConnectionControllerTest {
         assertEquals("ssh-keygen -lf /etc/ssh/ssh_host_rsa_key.pub", serverKeyFileHint("ssh-rsa"))
         assertEquals("ssh-keygen -lf /etc/ssh/ssh_host_rsa_key.pub", serverKeyFileHint("rsa-sha2-512"))
         assertEquals("ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub", serverKeyFileHint("ecdsa-sha2-nistp256"))
+        assertEquals("ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub", serverKeyFileHint("ecdsa-sha2-nistp384"))
         assertNull(serverKeyFileHint("sk-ssh-ed25519@openssh.com"))
     }
 

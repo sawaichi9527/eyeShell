@@ -209,6 +209,78 @@ class MinaSshConnectionTest {
     }
 
     @Test
+    fun `authenticates with an ECDSA P-384 key and host key`() {
+        val ecdsaKeyPair = KeyPairGenerator.getInstance("EC").apply {
+            initialize(java.security.spec.ECGenParameterSpec("secp384r1"))
+        }.generateKeyPair()
+        val privateKeyFile = temporaryDirectory.resolve("id_ecdsa")
+        java.nio.file.Files.newOutputStream(privateKeyFile).use { output ->
+            OpenSSHKeyPairResourceWriter.INSTANCE.writePrivateKey(
+                ecdsaKeyPair,
+                "",
+                OpenSSHKeyEncryptionContext(),
+                output,
+            )
+        }
+        try {
+            java.nio.file.Files.setPosixFilePermissions(
+                privateKeyFile,
+                setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
+            )
+        } catch (_: UnsupportedOperationException) {
+            // Windows ACLs are outside this Linux-focused test assertion.
+        }
+
+        val ecdsaServer = SshServer.setUpDefaultServer().apply {
+            host = "127.0.0.1"
+            port = 0
+            keyPairProvider = SimpleGeneratorHostKeyProvider(temporaryDirectory.resolve("host-key-ecdsa.ser")).apply {
+                algorithm = "EC"
+                keySize = 384
+            }
+            publickeyAuthenticator = org.apache.sshd.server.auth.pubkey.PublickeyAuthenticator { username, key, _ ->
+                username == USERNAME && KeyUtils.compareKeys(ecdsaKeyPair.public, key)
+            }
+            shellFactory = ShellFactory { EchoShellCommand() }
+            start()
+        }
+        try {
+            val endpoint = SshEndpoint("127.0.0.1", ecdsaServer.port, USERNAME)
+            val knownHosts = knownHostsStore()
+            val presented = AtomicReference<PresentedHostKey>()
+            val connection = SshAuthentication.PublicKey(privateKeyFile, CharArray(0)).use { authentication ->
+                MinaSshConnection.connect(
+                    endpoint,
+                    authentication,
+                    knownHosts,
+                    HostKeyVerifier { hostKey ->
+                        presented.set(hostKey)
+                        true
+                    },
+                )
+            }
+            try {
+                assertEquals("ecdsa-sha2-nistp384", presented.get().algorithm)
+                assertTrue(presented.get().fingerprint.startsWith("SHA256:"))
+                assertTrue(
+                    java.nio.file.Files.readString(knownHosts.file).contains("ecdsa-sha2-nistp384"),
+                    "The pinned ECDSA P-384 host key must be recorded with its own algorithm",
+                )
+                val terminal = connection.openTerminal()
+                try {
+                    assertTrue(readUntil(terminal, "ready\r\n").contains("ready\r\n"))
+                } finally {
+                    terminal.close()
+                }
+            } finally {
+                connection.close()
+            }
+        } finally {
+            ecdsaServer.stop(true)
+        }
+    }
+
+    @Test
     fun `rejects unverified host key before authentication`() {
         val endpoint = SshEndpoint("127.0.0.1", server.port, USERNAME)
 

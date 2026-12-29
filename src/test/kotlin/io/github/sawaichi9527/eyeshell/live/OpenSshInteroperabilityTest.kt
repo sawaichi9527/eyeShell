@@ -30,7 +30,10 @@ import org.junit.jupiter.api.io.TempDir
  * Configure with `EYESHELL_TEST_OPENSSH=1` plus optional `EYESHELL_TEST_OPENSSH_HOST`,
  * `EYESHELL_TEST_OPENSSH_PORT`, `EYESHELL_TEST_OPENSSH_USER`, and
  * `EYESHELL_TEST_OPENSSH_KEY` (defaults: 127.0.0.1, 22, current user, `~/.ssh/id_ed25519`).
- * The key must be readable without an interactive passphrase prompt.
+ * Set `EYESHELL_TEST_OPENSSH_EXPECT_HOST_KEY` to require the negotiated host key algorithm
+ * (for example `ecdsa-sha2-nistp384` for a server that only offers that host key).
+ * The key must be readable without an interactive passphrase prompt and may be RSA, ECDSA
+ * (including the OpenSSH 10.7 default P-384), or Ed25519.
  */
 class OpenSshInteroperabilityTest {
     @TempDir
@@ -143,15 +146,23 @@ class OpenSshInteroperabilityTest {
             port = env("EYESHELL_TEST_OPENSSH_PORT", "22").toInt(),
             username = env("EYESHELL_TEST_OPENSSH_USER", System.getProperty("user.name")),
         )
-        return SshAuthentication.PublicKey(keyFile, CharArray(0)).use { authentication ->
+        var presented: io.github.sawaichi9527.eyeshell.ssh.PresentedHostKey? = null
+        val session = SshAuthentication.PublicKey(keyFile, CharArray(0)).use { authentication ->
             MinaSshConnection.connect(
                 endpoint = endpoint,
                 authentication = authentication,
                 knownHostsStore = KnownHostsStore(temporaryDirectory.resolve("known_hosts")),
-                unknownHostVerifier = HostKeyVerifier { true },
+                unknownHostVerifier = HostKeyVerifier { hostKey ->
+                    presented = hostKey
+                    true
+                },
                 changedHostKeyDecider = ChangedHostKeyDecider { false },
             )
         }
+        System.getenv("EYESHELL_TEST_OPENSSH_EXPECT_HOST_KEY")?.takeIf { it.isNotBlank() }?.let { expected ->
+            assertEquals(expected, presented?.algorithm, "OpenSSH negotiated a different host key algorithm")
+        }
+        return session
     }
 
     private fun env(name: String, default: String): String =
