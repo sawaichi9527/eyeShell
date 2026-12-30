@@ -506,6 +506,14 @@ Active work is validation, quality debt, and documentation (2026-10-24 decision)
 
 ## Validation Evidence
 
+### 2026-12-29 session close (`0.3.0-dev`)
+
+- Date: 2026-12-29 17:28 +08:00. Working tree clean at `dc6daf4` (`main` = `origin/main`, tag `v0.3.0-dev`); `build.gradle.kts` reports `version = "0.3.0-dev"`. After this close record is committed the tree is clean again.
+- Command: `./scripts/gradlew-local.ps1 cleanTest test check --no-build-cache --rerun-tasks --console=plain` → **exit 0**, wall **69.3 s**, `BUILD SUCCESSFUL in 1m 9s`; **551 tests / 0 failures / 0 errors / 25 skipped** across 84 JUnit suites (`build/test-results/test/*.xml`). `git diff --check` clean.
+- Environment: Windows x64 (Java reports Windows 10 10.0), project-local Temurin 21.0.13.1+2, Gradle 9.5.0, Kotlin 2.4.10, Apache MINA SSHD 2.20.0, JediTerm 3.76 + `ddd4020`.
+- Session artifacts and remote state: `build\package\eyeShell-0.2.9.zip` (73,009,694 bytes, SHA-256 `2ac3690db0d7cd2c7775f587a7933b926f1cbc9ba60bc7a6ef27ea5a06410b8f`) and its 85-byte `.sha256`; GitHub release `502139238` on tag `v0.2.9` (release commit `c0f2de3`, assets `964075028` and `964077576`, both `state=uploaded` with matching digests); tags `v0.2.9` and `v0.3.0-dev` pushed, old `v0.2.9-dev` tag retired. Earlier in this session: release `0.2.9` validation `cleanTest test check --no-build-cache --rerun-tasks` passed (551/0/25, 1m 33s); `0.3.0-dev` validation passed (551/0/25, 1m 21s); live interoperability passed on Ubuntu 26.04.1 against OpenSSH 10.2p1 and portable 10.7p2 (2 tests each) and on Ubuntu 24.04.5 against OpenSSH 9.6p1 (2 tests); the Ubuntu full suites passed twice each at 551 / 0 failures / 22 skipped.
+- **Not verified**: an owner GUI pass and live SSH through the packaged `eyeShell-0.2.9.zip`; the `0.2.9` Linux AppImage is not built; the Ubuntu 24.04.5 VM answered on `192.168.222.128` rather than the requested `.218`.
+
 ### 2026-12-29 release `0.2.9` (Windows package, GitHub release)
 
 - Date: 2026-12-29. Release commit `c0f2de3` (`release: 0.2.9`), tagged annotated `v0.2.9` (`eyeShell 0.2.9`); it carries the ECDSA P-384 validation, the `InputWriter` drain-race fix, `docs/SECURITY.md`, and the handoff updates. Working tree was clean at the commit.
